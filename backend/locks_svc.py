@@ -49,3 +49,8 @@ def reel_lock_key(reel_id: int) -> str:
 
 def lot_lock_key(lot_id: int) -> str:
     return f"yarn-lot:{lot_id}"
+
+
+def reconcile_feed_key(run_id: int) -> str:
+    """喂入对账令牌：结清落库前必须独占，争用败方不得落正式结清行。"""
+    return f"reconcile-feed:{run_id}"

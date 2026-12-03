@@ -8,6 +8,7 @@ const ViewReelBay = {
       form: { reel_code: "", run_id: null, length_m: 1000, diameter_mm: 16, require_closed: true },
       bayForm: { reel_id: null, bay_code: "" },
       runs: [],
+      rec: null,
     };
   },
   async mounted() {
@@ -49,6 +50,22 @@ const ViewReelBay = {
         this.$emit("msg", e.message);
       }
     },
+    async checkRun(id) {
+      try {
+        this.rec = (await RopeApi.reconcile(Number(id))).data;
+      } catch (e) {
+        this.$emit("msg", e.message);
+      }
+    },
+    async settleRun() {
+      try {
+        await RopeApi.settleRun(Number(this.rec.run.id));
+        this.$emit("msg", "已结清");
+        await this.checkRun(this.rec.run.id);
+      } catch (e) {
+        this.$emit("msg", e.message);
+      }
+    },
   },
   template: `
   <div>
@@ -80,6 +97,30 @@ const ViewReelBay = {
           </tr>
         </tbody>
       </table>
+    </div>
+    <div class="panel">
+      <h2>机次结清对账</h2>
+      <p style="color:#9aadc2">卷盘落盘长度与机次喂入合计必须对账同源；差距超阈禁结清。</p>
+      <div class="row">
+        <label>机次
+          <select @change="checkRun($event.target.value)">
+            <option value="">选择</option>
+            <option v-for="r in runs" :key="r.id" :value="r.id">{{ r.run_code }}{{ r.closed?'·已结':'·未结' }}</option>
+          </select>
+        </label>
+      </div>
+      <div v-if="rec" class="grid">
+        <div class="stat"><div class="k">喂入合计米</div><div class="v">{{ rec.meters_fed }}</div></div>
+        <div class="stat"><div class="k">卷盘落盘长度米</div><div class="v">{{ rec.reel_length_m }}</div></div>
+        <div class="stat"><div class="k">差距米 / 阈值米</div><div class="v">{{ rec.length_gap_m }} / {{ rec.tolerance_m }}</div></div>
+        <div class="stat" :class="rec.ok ? 'stat-green' : 'stat-red'">
+          <div class="k">对账灯</div><div class="v">{{ rec.ok ? '齐套' : '撕裂' }}</div>
+          <div style="color:#9aadc2;font-size:0.8rem">{{ rec.settled ? '已结清' : '未结清' }}</div>
+        </div>
+      </div>
+      <div class="row" v-if="rec">
+        <button class="btn warn" :disabled="!rec.ok || rec.settled" @click="settleRun">结清</button>
+      </div>
     </div>
     <div class="panel">
       <h2>入线架</h2>

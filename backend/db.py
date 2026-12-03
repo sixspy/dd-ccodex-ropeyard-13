@@ -122,6 +122,23 @@ CREATE TABLE IF NOT EXISTS proof_tests (
   operator TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS settlements (
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES twist_runs(id),
+  run_code TEXT NOT NULL,
+  meters_fed REAL NOT NULL,
+  reel_length_m REAL NOT NULL,
+  length_gap_m REAL NOT NULL,
+  tolerance_m REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT '正式',
+  sealed_at TEXT NOT NULL,
+  operator TEXT NOT NULL,
+  note TEXT DEFAULT ''
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_settlements_formal_run
+  ON settlements(run_id);
+
 CREATE TABLE IF NOT EXISTS cut_orders (
   id INTEGER PRIMARY KEY,
   order_code TEXT NOT NULL UNIQUE,

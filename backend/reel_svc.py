@@ -5,9 +5,16 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
-from backend import audit_svc, bay_svc, twist_svc
+from backend import audit_svc, bay_svc, locks_svc, twist_svc
 from backend.db import row_dict, rows_dict
-from backend.rules import RuleError, assert_run_closed_for_proof, bay_has_room
+from backend.rules import (
+    RuleError,
+    assert_run_closed_for_proof,
+    bay_has_room,
+    feed_reel_gap,
+    feed_reel_reconciled,
+    reconcile_tolerance,
+)
 
 
 def _now() -> str:
@@ -102,3 +109,106 @@ def _group_status(reels: list[dict]) -> dict[str, int]:
     for r in reels:
         out[r["status"]] = out.get(r["status"], 0) + 1
     return out
+
+
+def feed_reel_totals(conn: sqlite3.Connection, run_id: int) -> dict[str, float]:
+    """跨表联查：机次侧只读喂入合计，卷盘侧只读落盘长度，一次取齐。
+
+    两侧都按 run_id 直查，不借道其它表，避免悬空关联把喂入漏算成假齐套。
+    """
+    row = conn.execute(
+        "SELECT "
+        " COALESCE((SELECT SUM(l.meters_fed) FROM twist_spool_links l "
+        "           WHERE l.run_id=?), 0) AS meters_fed, "
+        " COALESCE((SELECT SUM(r.length_m) FROM reels r WHERE r.run_id=?), 0) AS reel_length_m",
+        (run_id, run_id),
+    ).fetchone()
+    fed = float(row["meters_fed"])
+    reel_len = float(row["reel_length_m"])
+    return {
+        "meters_fed": round(fed, 2),
+        "reel_length_m": round(reel_len, 2),
+        "length_gap_m": feed_reel_gap(fed, reel_len),
+        "tolerance_m": reconcile_tolerance(fed),
+    }
+
+
+def get_settlement(conn: sqlite3.Connection, run_id: int) -> dict | None:
+    return row_dict(
+        conn.execute("SELECT * FROM settlements WHERE run_id=?", (run_id,)).fetchone()
+    )
+
+
+def settle_run(conn: sqlite3.Connection, run_id: int, actor: str) -> dict:
+    """甲写路径：喂入合计联查与正式结清落库必须同一数据库事务。
+
+    差距超阈时整笔拒绝，正式结清区保持零新增行；差距回落且持令牌时
+    原子落一行，重复结清幂等返回原行。
+    """
+    run = twist_svc.get_run(conn, run_id)
+    if not run:
+        raise RuleError("机次不存在")
+    if not int(run["closed"]):
+        raise RuleError("机次未结批，禁止结清")
+
+    started_here = False
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+        started_here = True
+    key = locks_svc.reconcile_feed_key(run_id)
+    acquired = False
+    try:
+        # 令牌先于幂等判断：争用败方不得因已有结清行而假成功
+        locks_svc.acquire(conn, key, actor, "喂入对账结清")
+        acquired = True
+        existing = get_settlement(conn, run_id)
+        if existing:
+            return existing
+        totals = feed_reel_totals(conn, run_id)
+        if not feed_reel_reconciled(totals["meters_fed"], totals["reel_length_m"]):
+            raise RuleError(
+                "喂入合计与卷盘落盘长度不对账，禁止结清："
+                f"喂入 {totals['meters_fed']} 米 / 落盘 {totals['reel_length_m']} 米 / "
+                f"差 {totals['length_gap_m']} 米（阈值 {totals['tolerance_m']} 米）"
+            )
+        conn.execute(
+            "INSERT INTO settlements("
+            "run_id,run_code,meters_fed,reel_length_m,length_gap_m,tolerance_m,"
+            "status,sealed_at,operator,note) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                run["run_code"],
+                totals["meters_fed"],
+                totals["reel_length_m"],
+                totals["length_gap_m"],
+                totals["tolerance_m"],
+                "正式",
+                _now(),
+                actor,
+                "",
+            ),
+        )
+        sid = conn.execute("SELECT last_insert_rowid() AS i").fetchone()["i"]
+        audit_svc.write(
+            conn,
+            actor,
+            "settle_run",
+            run["run_code"],
+            f"run={run_id} fed={totals['meters_fed']} reel={totals['reel_length_m']} "
+            f"gap={totals['length_gap_m']}",
+        )
+        return row_dict(
+            conn.execute("SELECT * FROM settlements WHERE id=?", (sid,)).fetchone()
+        )  # type: ignore[return-value]
+    except Exception:
+        # 只回滚本函数开启的事务；共享连接下不得连坐胜方已进行的事务
+        if started_here and conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        if acquired:
+            try:
+                locks_svc.release(conn, key, actor)
+            finally:
+                if started_here and conn.in_transaction:
+                    conn.commit()

@@ -41,6 +41,10 @@ body {
 }
 .stat .k { color: var(--muted); font-size: 0.8rem; }
 .stat .v { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+.stat-red { border-color: var(--danger); }
+.stat-red .v { color: var(--danger); }
+.stat-green { border-color: var(--accent); }
+.stat-green .v { color: var(--accent); }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { border-bottom: 1px solid var(--line); padding: 7px 6px; text-align: left; }
 th { color: var(--muted); font-weight: 600; }

@@ -14,6 +14,10 @@ const ViewHandbook = {
   },
   template: `
   <div>
+    <div class="panel">
+      <h2>喂入落盘对账</h2>
+      <p style="color:#9aadc2;white-space:pre-wrap">结清前必须同事务联查机次喂入合计与卷盘落盘长度。差距超过阈值（max 5 米或喂入合计 8%）时拒绝结清，正式结清区零新增行；总览对账灯按同一口径逐机次判定，喂入为零同样参与对账，绝不回绿。</p>
+    </div>
     <div class="panel" v-if="ref">
       <h2>工艺步骤</h2>
       <table>

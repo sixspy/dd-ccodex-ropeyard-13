@@ -41,6 +41,8 @@ const RopeApi = (() => {
     addReading: (id, body) =>
       req(`/api/twist/runs/${id}/readings`, { method: "POST", body: JSON.stringify(body) }),
     closeRun: (id) => req(`/api/twist/runs/${id}/close`, { method: "POST" }),
+    feedMeters: (id, body) =>
+      req(`/api/twist/runs/${id}/feed`, { method: "POST", body: JSON.stringify(body) }),
     machines: () => req("/api/twist/machines"),
     reels: () => req("/api/reels"),
     createReel: (body) => req("/api/reels", { method: "POST", body: JSON.stringify(body) }),
@@ -57,6 +59,8 @@ const RopeApi = (() => {
     setTorque: (body) => req("/api/stubs/torque", { method: "POST", body: JSON.stringify(body) }),
     setDens: (body) => req("/api/stubs/dens", { method: "POST", body: JSON.stringify(body) }),
     audit: () => req("/api/audit"),
+    reconcile: (runId) => req(`/api/reconcile/${runId}`),
+    settleRun: (runId) => req(`/api/reconcile/${runId}/settle`, { method: "POST" }),
     reference: () => req("/api/reference"),
     schedule: () => req("/api/schedule"),
     tips: () => req("/api/catalog/tips"),

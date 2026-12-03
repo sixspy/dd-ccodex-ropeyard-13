@@ -84,6 +84,19 @@ def assert_tpi_sane(target: float, value: float, max_dev: float = 0.18) -> None:
         raise RuleError("捻度偏离目标超过允许带")
 
 
+def reconcile_tolerance(meters_fed: float) -> float:
+    """喂入/落盘对账阈值：max(5 米, 喂入合计的 8%)。"""
+    return round(max(5.0, float(meters_fed) * 0.08), 2)
+
+
+def feed_reel_gap(meters_fed: float, reel_length_m: float) -> float:
+    return round(float(meters_fed) - float(reel_length_m), 2)
+
+
+def feed_reel_reconciled(meters_fed: float, reel_length_m: float) -> bool:
+    return abs(feed_reel_gap(meters_fed, reel_length_m)) <= reconcile_tolerance(meters_fed)
+
+
 def bay_has_room(bay: dict[str, Any] | None) -> None:
     if not bay:
         raise RuleError("线架货位不存在")
@@ -130,4 +143,8 @@ def handbook_sections() -> list[dict[str, str]]:
         {"title": "裁切扣减", "body": "裁切长度不得超过余长；正式单立即扣减，影子单升正时扣减。"},
         {"title": "空桩桥", "body": "扭矩仪与线密度仪未接通时，禁止用上次缓存冒充本机次实测。"},
         {"title": "线架货位", "body": "卷盘入架占用容量；发运清空后释放占用。"},
+        {
+            "title": "喂入落盘对账",
+            "body": "结清前喂入合计与卷盘落盘长度必须同事务联查对账；差距超阈（max 5 米或 8%）拒绝结清，正式结清区零新增行。",
+        },
     ]

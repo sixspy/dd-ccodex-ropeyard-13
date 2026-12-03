@@ -14,6 +14,7 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
     proofs = proof_svc.desk(conn)
     cuts = cutship_svc.desk(conn)
     inv = reel_svc.inventory(conn)
+    rec = reconcile_board(conn)
     return {
         "blurb": DOMAIN_BLURB.strip(),
         "lots": len(lots),
@@ -25,6 +26,7 @@ def dashboard(conn: sqlite3.Connection) -> dict[str, Any]:
         "formal_cuts": len(cuts["formal"]),
         "total_cut_m": cuts["total_cut_m"],
         "reel_residual_m": inv["total_residual_m"],
+        "reconcile": rec,
         "handbook": handbook_sections(),
     }
 
@@ -37,17 +39,50 @@ def reconcile_run(conn: sqlite3.Connection, run_id: int) -> dict[str, Any]:
         for t in proof_svc.list_tests(conn)
         if int(t["run_id"]) == int(run_id) and not int(t["is_shadow"])
     ]
-    fed = sum(float(l["meters_fed"]) for l in detail["links"])
-    reel_len = sum(float(r["length_m"]) for r in reels)
+    totals = reel_svc.feed_reel_totals(conn, run_id)
+    settled = reel_svc.get_settlement(conn, run_id)
     return {
         "run": detail["run"],
         "avg_tpi": detail["avg_tpi"],
-        "meters_fed": round(fed, 2),
-        "reel_length_m": round(reel_len, 2),
-        "length_gap_m": round(fed - reel_len, 2),
+        "meters_fed": totals["meters_fed"],
+        "reel_length_m": totals["reel_length_m"],
+        "length_gap_m": totals["length_gap_m"],
+        "tolerance_m": totals["tolerance_m"],
+        # 灯只由喂入合计与落盘长度同源判定；喂入为零也照样对账，绝不回绿
+        "ok": reel_svc.feed_reel_reconciled(totals["meters_fed"], totals["reel_length_m"]),
+        "settled": bool(settled),
+        "settlement": settled,
         "reels": reels,
         "proofs": proofs,
-        "ok": abs(fed - reel_len) <= max(5.0, fed * 0.08) if fed else True,
+    }
+
+
+def reconcile_board(conn: sqlite3.Connection) -> dict[str, Any]:
+    """总览对账：逐机次同屏喂入合计与卷盘长度，任一撕裂则总灯熄。"""
+    rows = twist_svc.list_runs(conn)
+    entries = []
+    for run in rows:
+        totals = reel_svc.feed_reel_totals(conn, int(run["id"]))
+        entries.append(
+            {
+                "run_id": int(run["id"]),
+                "run_code": run["run_code"],
+                "closed": int(run["closed"]),
+                "meters_fed": totals["meters_fed"],
+                "reel_length_m": totals["reel_length_m"],
+                "length_gap_m": totals["length_gap_m"],
+                "tolerance_m": totals["tolerance_m"],
+                "ok": reel_svc.feed_reel_reconciled(
+                    totals["meters_fed"], totals["reel_length_m"]
+                ),
+            }
+        )
+    gap_count = sum(1 for e in entries if not e["ok"])
+    return {
+        "ok": gap_count == 0,
+        "gap_count": gap_count,
+        "run_count": len(entries),
+        "runs": entries,
     }
 
 

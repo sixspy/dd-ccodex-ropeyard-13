@@ -605,6 +605,21 @@ def api_reconcile(
     return {"ok": True, "data": reports_svc.reconcile_run(conn(), run_id)}
 
 
+@app.post("/api/reconcile/{run_id}/settle")
+def api_reconcile_settle(
+    run_id: int,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    """甲写路径唯一结清口：喂入对账通过才在同一事务落正式结清行。"""
+    u = _user(authorization, x_token, write=True)
+    c = conn()
+    item = reel_svc.settle_run(c, run_id, u["username"])
+    if c.in_transaction:
+        c.commit()
+    return {"ok": True, "item": item}
+
+
 @app.get("/api/calc/scenarios")
 def api_scenarios(authorization: str | None = Header(None), x_token: str | None = Header(None)):
     _user(authorization, x_token)
